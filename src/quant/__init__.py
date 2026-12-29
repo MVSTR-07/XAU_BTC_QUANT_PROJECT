@@ -1,0 +1,1 @@
+"""Lightweight quantitative research code."""
