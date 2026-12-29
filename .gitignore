@@ -6,6 +6,8 @@ __pycache__/
 data/raw/
 data/processed/
 reports/generated/
+reports/mt5_inventory.json
+reports/mt5_export_manifest.json
 *.parquet
 *.feather
 *.pkl
