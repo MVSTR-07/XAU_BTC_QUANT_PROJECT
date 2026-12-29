@@ -21,6 +21,8 @@ class MatrixConfig:
     risk_fraction: float = 0.01
     point: float = 0.001
     spread_price: float = 0.0
+    spread_column: str = "spread"
+    server_utc_offset_hours: int = 0
     both_sides: str = "skip"
 
 
@@ -58,11 +60,14 @@ def simulate(frame: pd.DataFrame, config: MatrixConfig = MatrixConfig()) -> pd.D
 
     data = frame.copy().sort_values("timestamp")
     data["timestamp"] = pd.to_datetime(data["timestamp"], utc=True)
-    data["session"] = data["timestamp"].dt.floor("D")
+    data["server_timestamp"] = data["timestamp"] + pd.to_timedelta(
+        config.server_utc_offset_hours, unit="h"
+    )
+    data["session"] = data["server_timestamp"].dt.floor("D")
     rows: list[Trade] = []
 
     for session, day in data.groupby("session", sort=True):
-        clock = day["timestamp"].dt.time
+        clock = day["server_timestamp"].dt.time
         box = day[(clock >= config.box_start) & (clock < config.entry_time)]
         after = day[clock >= config.entry_time]
         if box.empty or after.empty:
@@ -78,9 +83,15 @@ def simulate(frame: pd.DataFrame, config: MatrixConfig = MatrixConfig()) -> pd.D
             if hit_buy and hit_sell:
                 continue
             if hit_buy:
-                position = ("long", float(box_high + config.spread_price / 2), box_low)
+                spread = config.spread_price
+                if config.spread_column in bar and pd.notna(bar[config.spread_column]):
+                    spread += float(bar[config.spread_column]) * config.point
+                position = ("long", float(box_high + spread / 2), box_low)
             elif hit_sell:
-                position = ("short", float(box_low - config.spread_price / 2), box_high)
+                spread = config.spread_price
+                if config.spread_column in bar and pd.notna(bar[config.spread_column]):
+                    spread += float(bar[config.spread_column]) * config.point
+                position = ("short", float(box_low - spread / 2), box_high)
             if position:
                 entry_ts = bar["timestamp"]
                 break
@@ -99,6 +110,9 @@ def simulate(frame: pd.DataFrame, config: MatrixConfig = MatrixConfig()) -> pd.D
             if side == "short" and float(bar["high"]) >= stop_price:
                 exit_ts, exit_price, reason = bar["timestamp"], stop_price, "stop"
                 break
+        if reason == "time_exit" and config.spread_column in later.iloc[-1]:
+            spread = config.spread_price + float(later.iloc[-1][config.spread_column]) * config.point
+            exit_price += -spread / 2 if side == "long" else spread / 2
         pnl = (exit_price - entry_price) if side == "long" else (entry_price - exit_price)
         rows.append(Trade(session, side, entry_ts, exit_ts, entry_price, exit_price, stop_price, pnl, reason))
 

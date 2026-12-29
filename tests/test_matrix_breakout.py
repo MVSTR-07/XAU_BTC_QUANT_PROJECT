@@ -28,3 +28,8 @@ def test_ambiguous_bar_is_not_assigned_a_favorable_path():
     data = bars()
     data.loc[data["timestamp"].dt.hour == 9, ["high", "low"]] = [103.0, 99.0]
     assert simulate(data).empty
+
+
+def test_server_offset_changes_session_clock():
+    result = simulate(bars(), config=__import__("quant.matrix_breakout", fromlist=["MatrixConfig"]).MatrixConfig(server_utc_offset_hours=2))
+    assert len(result) == 1
